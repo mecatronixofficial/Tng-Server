@@ -2,6 +2,7 @@ import { NestFactory } from "@nestjs/core";
 import { ValidationPipe } from "@nestjs/common";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
 import helmet from "helmet";
+import compression from "compression";
 
 import { AppModule } from "./app.module";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter";
@@ -18,6 +19,12 @@ async function bootstrap() {
   /* ── Security ─────────────────────────────────────────────── */
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+
+  /* ── Compression ──────────────────────────────────────────── */
+
+  // Gzip JSON responses (product lists shrink by roughly 70-85%), so pages and
+  // the admin panel download them faster, especially on mobile data.
+  app.use(compression({ threshold: 1024 }));
 
   /* ── CORS ─────────────────────────────────────────────────── */
 
@@ -65,19 +72,27 @@ async function bootstrap() {
 
   /* ── Swagger ──────────────────────────────────────────────── */
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle("Textile API")
-    .setDescription("Public catalogue + admin CRUD")
-    .setVersion("1.0")
-    .addBearerAuth()
-    .addTag("public", "Public APIs")
-    .addTag("admin", "Admin APIs")
-    .addTag("auth", "Authentication")
-    .build();
+  // Building the Swagger document scans every controller and DTO, which costs
+  // CPU on each cold start of a serverless instance (e.g. Vercel). It is on in
+  // development and off in production unless ENABLE_SWAGGER=true is set.
+  const swaggerEnabled =
+    env !== "production" || process.env.ENABLE_SWAGGER === "true";
 
-  SwaggerModule.setup("api/docs", app, SwaggerModule.createDocument(app, swaggerConfig), {
-    swaggerOptions: { persistAuthorization: true },
-  });
+  if (swaggerEnabled) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle("Textile API")
+      .setDescription("Public catalogue + admin CRUD")
+      .setVersion("1.0")
+      .addBearerAuth()
+      .addTag("public", "Public APIs")
+      .addTag("admin", "Admin APIs")
+      .addTag("auth", "Authentication")
+      .build();
+
+    SwaggerModule.setup("api/docs", app, SwaggerModule.createDocument(app, swaggerConfig), {
+      swaggerOptions: { persistAuthorization: true },
+    });
+  }
 
   /* ── Start ────────────────────────────────────────────────── */
 
@@ -96,7 +111,7 @@ async function bootstrap() {
 ${pad("Environment", `\x1b[33m${env}\x1b[0m`)}
 ${pad("API Base", `\x1b[32m${host}/api/v1\x1b[0m`)}
 ${pad("Health", `\x1b[32m${host}/health\x1b[0m`)}
-${pad("Swagger", `\x1b[32m${host}/api/docs\x1b[0m`)}
+${pad("Swagger", swaggerEnabled ? `\x1b[32m${host}/api/docs\x1b[0m` : "\x1b[90mdisabled (set ENABLE_SWAGGER=true)\x1b[0m")}
 ${pad("Port", `\x1b[37m${port}\x1b[0m`)}
 ${pad("PID", `\x1b[37m${process.pid}\x1b[0m`)}
 ${pad("Node", `\x1b[37m${process.version}\x1b[0m`)}
